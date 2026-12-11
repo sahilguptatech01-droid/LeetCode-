@@ -1,12 +1,18 @@
 import express from "express"
-import {z} from "zod"
+import {output, z} from "zod"
 import { prisma } from "./lib/prisma"
 import bcrypt from "bcrypt"
 import jwt from "jsonwebtoken"
+import { codeRunner } from "./sandbox"
+import { auth } from "./middleware/auth"
+import cookieParser from "cookie-parser"
+import { stringWidth } from "bun"
 
 
 const app=express()
 app.use(express.json())
+app.use(cookieParser())
+
 
 app.get('/health',(req,res)=>{
     res.json({
@@ -156,7 +162,129 @@ app.post('/create/problem',async(req,res)=>{
 })
 
 
+app.get('/problem',async(req,res)=>{
+    try {
+        const allproblem=await prisma.problem.findMany({
+            omit:{
+                updates_at:true
+            }
+        })
 
+        return res.json({
+            message:"success",
+            data:allproblem
+        })
+
+    } catch (error) {
+         return res.status(500).json({
+            message:"Internal server error",
+            })
+}
+})
+
+
+
+
+
+
+const commands = {
+  typescript: {
+    cmd: "bun",
+    args: "-e",
+  },
+
+  javascript: {
+    cmd: "bun",
+    args: "-e",
+  },
+
+  python: {
+    cmd: "python3",
+    args: "-c",
+  },
+};
+
+
+const SubmissonSchema=z.object({
+    code:z.string(),
+    language:z.enum(["python","javascript"]),
+    id:z.number(),
+    actual:z.string()
+
+})
+
+export type Submission = z.infer<typeof SubmissonSchema>;
+
+
+app.post('/submit',auth,async(req,res)=>{
+    let expected;
+    const {language,code,id,actual}:Submission=req.body
+    const {success}=SubmissonSchema.safeParse(req.body)
+    if(!success){
+        return res.status(400).json({
+            message:"Bad Request"
+
+        })
+    }
+
+    const problem=await prisma.problem.findUnique({
+        where:{
+            id:id
+        },
+        select:{
+            expectedOutput:true
+        }
+    })
+    
+    if (language==="python"){
+        // result= await codeRunner(commands.python,code)
+        expected="Hello, World!"
+    }
+    
+    if (language==="javascript"){
+        // expected= await codeRunner(commands.python,code)
+    }
+    
+    const submit=await prisma.submission.create({
+        data:{
+            userId:res.locals.userId as string,
+            promblemId:id,
+            status:"QUEUED",
+            language:language,
+            output:actual
+        }
+    })
+
+
+    const status = expected === actual
+  ? "SUCCESS"
+  : "FAILED";
+
+   
+        
+     const result=  await prisma.submission.update({
+            where:{
+                id:submit.id
+            },
+            data:{
+                status:status
+            }
+        })
+
+
+
+
+
+    return res.json({
+
+        data:{
+            result
+            
+            
+        }
+    })
+
+})
 
 app.listen(3000,()=>{
     console.log('Server is running')

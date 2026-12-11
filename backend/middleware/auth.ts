@@ -5,9 +5,10 @@ import jwt from "jsonwebtoken"
 
 
 export const auth=(req:Request,res:Response,next:NextFunction)=>{
+    
    try {
        const token=req.cookies.token
-       
+              
        if(token){
            const userDetails=jwt.verify(token,process.env.SECRET_KEY!) 
            if(userDetails){
